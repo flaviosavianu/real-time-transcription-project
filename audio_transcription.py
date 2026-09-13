@@ -23,6 +23,7 @@ class TranscriptionEngine:
         self.raw_audio_queue: queue.Queue = queue.Queue()
         self.transcription_queue: queue.Queue = queue.Queue(maxsize=5)
         self.silence_threshold: float = None
+        self._stop_event = threading.Event()
 
         print(f"Loading {model_name}...")
         self.model = WhisperModel(model_name, device="cpu", compute_type="int8")
@@ -54,8 +55,11 @@ class TranscriptionEngine:
 
         self.calibrate_noise_floor()
 
-        while True:
-            data = self.raw_audio_queue.get()
+        while not self._stop_event.is_set():
+            try:
+                data = self.raw_audio_queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
             average_volume = np.mean(data ** 2)
             is_silence = average_volume < self.silence_threshold
 
@@ -87,7 +91,12 @@ class TranscriptionEngine:
 
     def transcriber(self):
         while True:
-            audio_np = self.transcription_queue.get()
+            try:
+                audio_np = self.transcription_queue.get(timeout=0.1)
+            except queue.Empty:
+                if self._stop_event.is_set():
+                    break
+                continue
 
             if audio_np is None:
                 break
@@ -107,7 +116,7 @@ class TranscriptionEngine:
                 print(f"[Transcription error] {e}")
 
     def stop(self):
-        self.transcription_queue.put(None)
+        self._stop_event.set()
 
     def run(self):
         transcriber_thread = threading.Thread(target=self.transcriber, daemon=True)
@@ -116,7 +125,8 @@ class TranscriptionEngine:
         record_thread.start()
 
         try:
-            record_thread.join()
+            while record_thread.is_alive():
+                record_thread.join(timeout=0.2)
         except KeyboardInterrupt:
             print("\nStopped.")
         finally:
@@ -131,10 +141,7 @@ class TranscriptionEngine:
             callback=self.audio_callback,
             blocksize=BLOCK_SIZE,
         ):
-            try:
-                self.record()
-            except KeyboardInterrupt:
-                pass
+            self.record()
 
 
 def main():
