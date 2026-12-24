@@ -1,16 +1,22 @@
 # Real-Time Transcription
 
-A command-line tool that listens to your microphone and prints what you say, using
-[faster-whisper](https://github.com/SYSTRAN/faster-whisper). Transcription runs locally on your
-CPU, an internet connection is only needed to download a model the first time you use it.
+A command-line program that listens to the microphone and displays spoken words as text in the
+terminal.
+
+It is based on [faster-whisper](https://github.com/SYSTRAN/faster-whisper), a faster version of
+OpenAI's Whisper model. All audio is processed locally and is never sent to an external service. An
+internet connection is only required for installation and for downloading a model the first time it is
+used.
 
 ## Requirements
 
-- Python 3 (developed on Python 3.14, Windows)
+- Python 3 (developed with Python 3.14 on Windows)
 - A microphone
-- On Linux, the PortAudio library (for example `sudo apt install libportaudio2`)
+- On Linux, PortAudio may also be required: `sudo apt install libportaudio2`
 
 ## Installation
+
+Download the project and create a virtual environment:
 
 ```bash
 git clone https://github.com/flaviosavianu/real-time-transcription-project.git
@@ -18,14 +24,19 @@ cd real-time-transcription-project
 python -m venv .venv
 ```
 
-Activate the virtual environment:
+Activate the environment on Windows:
 
-```bash
-.venv\Scripts\activate         # Windows
-source .venv/bin/activate      # macOS / Linux
+```powershell
+.venv\Scripts\activate
 ```
 
-Install the dependencies:
+On macOS and Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+Install the required packages:
 
 ```bash
 pip install -r requirements.txt
@@ -37,28 +48,44 @@ pip install -r requirements.txt
 python audio_transcription.py
 ```
 
-1. Choose a model from 1 to 5. Any other input selects `base.en`.
-2. Stay quiet for about 1.5 seconds while the background noise is measured.
-3. Speak. Each sentence is printed after a short pause.
-4. Press `Ctrl+C` to stop.
+Select a model, wait for the "Speak now" message, and begin speaking. Each sentence is displayed
+shortly after a pause.
 
-### Models
+To stop the program, press `Ctrl+C`. A sentence that is still in progress is transcribed before the
+program closes.
 
-| Choice | Model | Language |
+### Choosing a model
+
+`base.en` is a good starting point. Larger models are usually more accurate, but they are slower and
+use more memory.
+
+| Number | Model | Language |
 |---|---|---|
 | 1 | `tiny.en` | English |
-| 2 | `base.en` (default) | English |
+| 2 | `base.en` | English |
 | 3 | `small.en` | English |
 | 4 | `medium.en` | English |
-| 5 | `large` | Multilingual, detected automatically |
+| 5 | `large` | Multiple languages, detected automatically |
 
-Larger models are generally more accurate, but slower and use more memory.
+Any other input selects `base.en`.
 
 ## How it works
 
-1. `sounddevice` captures 16 kHz mono audio in 100 ms blocks.
-2. The volume of each block is compared with a threshold of 3x the measured background noise.
-3. After roughly half a second of silence, the recorded speech is queued as one utterance.
-4. A separate thread transcribes the queue, so recording continues in the meantime.
+The program records audio in short blocks of about 0.1 seconds. For each block, a small model called
+Silero determines whether someone is speaking.
 
-`SILENCE_DURATION`, at the top of `audio_transcription.py`, sets how long a pause ends a sentence.
+A pause of about 0.6 seconds marks the end of a sentence. The sentence is then passed to Whisper, which
+converts it to text. Transcription runs in the background, so recording continues without interruption.
+
+The length of the pause can be adjusted by changing `SILENCE_BLOCKS` at the top of
+`audio_transcription.py`. Each block represents about 0.1 seconds.
+
+## Limitations
+
+- Text is displayed after a pause, not word by word during speech.
+- Speech that continues for about 15 seconds without a pause is split at that point, which may
+  occasionally cut a word.
+- If five sentences are already waiting to be transcribed, new ones are skipped and a warning is
+  displayed. Selecting a smaller model usually resolves this.
+- After `Ctrl+C`, the program allows up to 30 seconds to finish the remaining sentences. Any that are
+  not completed in that time are lost.
