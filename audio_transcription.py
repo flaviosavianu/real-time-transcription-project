@@ -19,6 +19,8 @@ MAX_BLOCKS = 156
 START_BLOCKS = 4
 # Silero checks this many recent blocks at a time, about 1 second of audio
 RECENT_BLOCKS = 10
+# At most this many sentences can wait to be transcribed, so a slow model can't fall too far behind
+MAX_WAITING = 5
 
 MODEL_NAMES = {
     "1": "tiny.en",
@@ -32,8 +34,8 @@ class TranscriptionEngine:
     def __init__(self, model_name):
         # Blocks of audio from the microphone, with no size limit so that no audio is lost
         self.raw_audio_queue = queue.Queue()
-        # Sentences waiting to be transcribed, at most 5, so a slow model can't fall too far behind
-        self.transcription_queue = queue.Queue(maxsize=5)
+        # Sentences waiting to be transcribed, send_sentence() applies the MAX_WAITING limit
+        self.transcription_queue = queue.Queue()
         self.vad = get_vad_model()
         print(f"Loading {model_name}...")
         self.model = WhisperModel(model_name, device="cpu", compute_type="int8")
@@ -58,10 +60,9 @@ class TranscriptionEngine:
 
     # Hands a finished sentence over to the transcriber thread
     def send_sentence(self, sentence):
-        audio = np.concatenate(sentence).flatten()
-        try:
-            self.transcription_queue.put_nowait(audio)
-        except queue.Full:
+        if self.transcription_queue.qsize() < MAX_WAITING:
+            self.transcription_queue.put(np.concatenate(sentence).flatten())
+        else:
             print("[Warning] Transcription queue full — dropping sentence (Whisper is behind)")
 
     # Groups the blocks into sentences until the user decides to stop the program
@@ -105,12 +106,18 @@ class TranscriptionEngine:
                 if sentence and (paused or too_long):
                     self.send_sentence(sentence)
                     sentence = []
+                    # Forget the blocks already sent, so the next sentence does not repeat them
+                    if too_long:
+                        recent = []
         except KeyboardInterrupt:
             print("\nStopped.")
 
-        # If a sentence was still in progress when the program was stopped, send what was said so far, so it is not lost
+        # Add the blocks that were recorded but not processed yet
+        while not self.raw_audio_queue.empty():
+            sentence.append(self.raw_audio_queue.get())
+        # Send what was said so far, even if many sentences are already waiting, so it is not lost
         if sentence:
-            self.send_sentence(sentence)
+            self.transcription_queue.put(np.concatenate(sentence).flatten())
 
     # Turns finished sentences into text (runs in its own thread)
     def transcriber(self):
